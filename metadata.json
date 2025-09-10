@@ -1,0 +1,5 @@
+{
+  "name": "Academia Science Financial Tracker",
+  "description": "An application for a science academy to track investments, income, and expenses among its founding members. It features a dashboard with key financial metrics and a transaction log.",
+  "requestFramePermissions": []
+}
