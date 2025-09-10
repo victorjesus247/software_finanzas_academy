@@ -1,6 +1,6 @@
 
-import React, { useState } from 'react';
-import { Transaction, TransactionType, User } from '../types';
+import React, { useState, useMemo } from 'react';
+import { Transaction, TransactionType, User, Contributor } from '../types';
 import { XMarkIcon } from './Icons';
 
 interface AddTransactionModalProps {
@@ -10,21 +10,90 @@ interface AddTransactionModalProps {
   users: User[];
 }
 
+type PaymentOption = 'project' | 'single' | 'equal' | 'custom';
+
 const AddTransactionModal: React.FC<AddTransactionModalProps> = ({ onClose, onAddTransaction, currentUser, users }) => {
   const [type, setType] = useState<TransactionType>(TransactionType.EXPENSE);
   const [amount, setAmount] = useState('');
   const [description, setDescription] = useState('');
-  const [userId, setUserId] = useState(currentUser.id); // For investments
+  
+  // State for Investments
+  const [investorId, setInvestorId] = useState(currentUser.id);
+
+  // State for Expenses
+  const [paymentOption, setPaymentOption] = useState<PaymentOption>('project');
+  const [singlePayerId, setSinglePayerId] = useState(currentUser.id);
+  const [equalSplitUserIds, setEqualSplitUserIds] = useState<string[]>([currentUser.id]);
+  const [customSplit, setCustomSplit] = useState<Contributor[]>(
+    users.map(u => ({ userId: u.id, amount: 0 }))
+  );
+
+  const customSplitTotal = useMemo(() => {
+    return customSplit.reduce((sum, s) => sum + (Number(s.amount) || 0), 0);
+  }, [customSplit]);
+
+  const totalAmount = parseFloat(amount) || 0;
+  const isCustomSplitValid = Math.abs(totalAmount - customSplitTotal) < 0.01;
+
+  const handleCustomSplitChange = (userId: string, value: string) => {
+    const newAmount = parseFloat(value) || 0;
+    setCustomSplit(prev =>
+      prev.map(s => (s.userId === userId ? { ...s, amount: newAmount } : s))
+    );
+  };
+
+  const handleEqualSplitToggle = (userId: string) => {
+    setEqualSplitUserIds(prev =>
+      prev.includes(userId) ? prev.filter(id => id !== userId) : [...prev, userId]
+    );
+  };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!amount || !description) return;
+    const parsedAmount = parseFloat(amount);
+    if (!parsedAmount || !description) return;
+
+    let contributors: Contributor[] | undefined = undefined;
+
+    if (type === TransactionType.INVESTMENT) {
+      contributors = [{ userId: investorId, amount: parsedAmount }];
+    } else if (type === TransactionType.EXPENSE) {
+      switch (paymentOption) {
+        case 'single':
+          contributors = [{ userId: singlePayerId, amount: parsedAmount }];
+          break;
+        case 'equal':
+          if (equalSplitUserIds.length > 0) {
+            const splitAmount = parsedAmount / equalSplitUserIds.length;
+            contributors = equalSplitUserIds.map(id => ({
+              userId: id,
+              amount: splitAmount,
+            }));
+          }
+          break;
+        case 'custom':
+          if (isCustomSplitValid) {
+            contributors = customSplit.filter(s => s.amount > 0);
+          } else {
+            // Maybe show an alert
+            alert("The custom split amounts don't add up to the total expense.");
+            return;
+          }
+          break;
+        case 'project':
+        default:
+          // contributors remains undefined for project fund
+          break;
+      }
+    }
+
+    // For income, contributors is also undefined
 
     const transactionData: Omit<Transaction, 'id' | 'date'> = {
       type,
-      amount: parseFloat(amount),
+      amount: parsedAmount,
       description,
-      userId: type === TransactionType.INVESTMENT ? userId : undefined,
+      contributors,
     };
 
     onAddTransaction(transactionData);
@@ -33,7 +102,7 @@ const AddTransactionModal: React.FC<AddTransactionModalProps> = ({ onClose, onAd
 
   const inputClasses = "w-full bg-primary border border-gray-600 rounded-md py-2 px-3 text-light focus:outline-none focus:ring-2 focus:ring-accent";
   const labelClasses = "block text-sm font-medium text-gray-400 mb-1";
-  
+
   return (
     <div className="fixed inset-0 bg-black bg-opacity-70 flex items-center justify-center z-50 transition-opacity duration-300">
       <div className="bg-secondary rounded-xl shadow-2xl p-8 w-full max-w-md m-4 transform scale-100 transition-transform duration-300">
@@ -60,11 +129,11 @@ const AddTransactionModal: React.FC<AddTransactionModalProps> = ({ onClose, onAd
           
           {type === TransactionType.INVESTMENT && (
              <div>
-                <label htmlFor="user" className={labelClasses}>Investor</label>
+                <label htmlFor="investor" className={labelClasses}>Inversor</label>
                 <select
-                  id="user"
-                  value={userId}
-                  onChange={(e) => setUserId(e.target.value)}
+                  id="investor"
+                  value={investorId}
+                  onChange={(e) => setInvestorId(e.target.value)}
                   className={inputClasses}
                 >
                   {users.map(user => (
@@ -72,6 +141,87 @@ const AddTransactionModal: React.FC<AddTransactionModalProps> = ({ onClose, onAd
                   ))}
                 </select>
              </div>
+          )}
+
+          {type === TransactionType.EXPENSE && (
+            <div className="space-y-4 p-4 border border-gray-700 rounded-lg">
+              <label className={labelClasses}>¿Quién pagó este gasto?</label>
+              <div className="flex flex-wrap gap-x-4 gap-y-2">
+                {(['project', 'single', 'equal', 'custom'] as PaymentOption[]).map(opt => (
+                  <label key={opt} className="flex items-center gap-2 text-light cursor-pointer">
+                    <input
+                      type="radio"
+                      name="paymentOption"
+                      value={opt}
+                      checked={paymentOption === opt}
+                      onChange={() => setPaymentOption(opt)}
+                      className="form-radio bg-primary border-gray-500 text-accent focus:ring-accent"
+                    />
+                    { {project: 'Fondo del Proyecto', single: 'Un miembro', equal: 'Dividido', custom: 'Personalizado'}[opt] }
+                  </label>
+                ))}
+              </div>
+
+              {paymentOption === 'single' && (
+                <div>
+                  <label htmlFor="singlePayer" className={labelClasses}>Miembro</label>
+                  <select id="singlePayer" value={singlePayerId} onChange={e => setSinglePayerId(e.target.value)} className={inputClasses}>
+                    {users.map(user => <option key={user.id} value={user.id}>{user.name}</option>)}
+                  </select>
+                </div>
+              )}
+
+              {paymentOption === 'equal' && (
+                <div>
+                  <label className={labelClasses}>Seleccionar miembros</label>
+                  <div className="space-y-2 max-h-32 overflow-y-auto p-2 border border-gray-700 rounded-md">
+                    {users.map(user => (
+                      <label key={user.id} className="flex items-center gap-2 text-light cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={equalSplitUserIds.includes(user.id)}
+                          onChange={() => handleEqualSplitToggle(user.id)}
+                          className="form-checkbox bg-primary border-gray-500 text-accent focus:ring-accent rounded"
+                        />
+                        {user.name}
+                      </label>
+                    ))}
+                  </div>
+                  {equalSplitUserIds.length > 0 && (
+                    <p className="text-xs text-gray-400 mt-1">
+                      ${(totalAmount / equalSplitUserIds.length).toFixed(2)} por persona.
+                    </p>
+                  )}
+                </div>
+              )}
+
+              {paymentOption === 'custom' && (
+                <div>
+                  <label className={labelClasses}>Introducir montos</label>
+                  <div className="space-y-2 max-h-40 overflow-y-auto p-2 border border-gray-700 rounded-md">
+                    {users.map(user => (
+                      <div key={user.id} className="flex items-center justify-between gap-2">
+                        <label htmlFor={`custom-${user.id}`} className="text-light">{user.name}</label>
+                        <input
+                          id={`custom-${user.id}`}
+                          type="number"
+                          placeholder="0.00"
+                          step="0.01"
+                          min="0"
+                          value={customSplit.find(s => s.userId === user.id)?.amount || ''}
+                          onChange={e => handleCustomSplitChange(user.id, e.target.value)}
+                          className="bg-primary border border-gray-600 rounded-md py-1 px-2 text-light w-24 text-right"
+                        />
+                      </div>
+                    ))}
+                  </div>
+                  <div className={`text-xs mt-1 flex justify-between ${isCustomSplitValid ? 'text-gray-400' : 'text-danger'}`}>
+                    <span>Total: ${customSplitTotal.toFixed(2)}</span>
+                    {!isCustomSplitValid && <span>Debe ser ${totalAmount.toFixed(2)}</span>}
+                  </div>
+                </div>
+              )}
+            </div>
           )}
 
           <div>

@@ -1,6 +1,6 @@
 
 import React from 'react';
-import { Transaction, TransactionType, User } from '../types';
+import { Transaction, TransactionType, User, Contributor } from '../types';
 import { ArrowUpIcon, ArrowDownIcon, PiggyBankIcon } from './Icons';
 
 interface TransactionListProps {
@@ -49,6 +49,16 @@ const TransactionIcon: React.FC<{ type: TransactionType }> = ({ type }) => {
   }
 };
 
+const getContributorString = (contributors: Contributor[], userMap: Map<string, User>): string => {
+  if (!contributors || contributors.length === 0) return 'Fondo del Proyecto';
+  return contributors
+    .map(c => {
+      const user = userMap.get(c.userId);
+      return `${user ? user.name : 'Desconocido'} (${formatCurrency(c.amount)})`;
+    })
+    .join(', ');
+};
+
 const TransactionList: React.FC<TransactionListProps> = ({ transactions, users }) => {
   const userMap = new Map(users.map(user => [user.id, user]));
 
@@ -59,7 +69,6 @@ const TransactionList: React.FC<TransactionListProps> = ({ transactions, users }
           <p className="text-center text-gray-400 py-8">No transactions yet.</p>
         ) : (
           transactions.map(tx => {
-            const user = tx.userId ? userMap.get(tx.userId) : null;
             const amountColor = tx.type === TransactionType.EXPENSE ? 'text-danger' : 'text-success';
             const sign = tx.type === TransactionType.EXPENSE ? '-' : '+';
 
@@ -69,10 +78,18 @@ const TransactionList: React.FC<TransactionListProps> = ({ transactions, users }
                   <TransactionIcon type={tx.type} />
                   <div>
                     <p className="font-semibold text-light">{tx.description}</p>
-                    <p className="text-sm text-gray-400">
-                      {formatDate(tx.date)}
-                      {user && ` - ${user.name}`}
-                    </p>
+                    <div className="text-sm text-gray-400 flex items-center gap-2">
+                      <span>{formatDate(tx.date)}</span>
+                      {tx.type !== TransactionType.INCOME && tx.contributors && (
+                        <>
+                          <span>&middot;</span>
+                          <span className="truncate">
+                            {tx.type === TransactionType.INVESTMENT ? 'Inversor: ' : 'Pagado por: '}
+                            {getContributorString(tx.contributors, userMap)}
+                          </span>
+                        </>
+                      )}
+                    </div>
                   </div>
                 </div>
                 <p className={`font-bold text-lg ${amountColor}`}>

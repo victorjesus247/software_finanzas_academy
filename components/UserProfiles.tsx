@@ -16,21 +16,25 @@ const formatCurrency = (amount: number) => {
 };
 
 const UserProfiles: React.FC<UserProfilesProps> = ({ users, transactions }) => {
-  const userInvestments = useMemo(() => {
-    const investmentMap = new Map<string, number>();
-    users.forEach(user => investmentMap.set(user.id, 0));
+  const userBalances = useMemo(() => {
+    const balances = new Map<string, number>();
+    users.forEach(user => balances.set(user.id, 0));
+
     transactions.forEach(tx => {
-      if (tx.type === TransactionType.INVESTMENT && tx.userId) {
-        const currentInvestment = investmentMap.get(tx.userId) || 0;
-        investmentMap.set(tx.userId, currentInvestment + tx.amount);
+      if (tx.contributors) {
+        tx.contributors.forEach(c => {
+          const currentBalance = balances.get(c.userId) || 0;
+          const amount = tx.type === TransactionType.EXPENSE ? -c.amount : c.amount;
+          balances.set(c.userId, currentBalance + amount);
+        });
       }
     });
-    return investmentMap;
+    return balances;
   }, [users, transactions]);
 
   return (
     <div className="bg-secondary p-6 rounded-xl shadow-lg h-full">
-      <h2 className="text-xl font-bold text-light mb-4 border-b border-gray-700 pb-2">Founding Members</h2>
+      <h2 className="text-xl font-bold text-light mb-4 border-b border-gray-700 pb-2">Miembros Fundadores</h2>
       <ul className="space-y-4">
         {users.map(user => (
           <li key={user.id} className="flex items-center justify-between">
@@ -38,10 +42,10 @@ const UserProfiles: React.FC<UserProfilesProps> = ({ users, transactions }) => {
               <img src={user.avatarUrl} alt={user.name} className="w-10 h-10 rounded-full" />
               <div>
                 <p className="font-semibold text-light">{user.name}</p>
-                <p className="text-sm text-gray-400">Total Invested</p>
+                <p className="text-sm text-gray-400">Balance Personal</p>
               </div>
             </div>
-            <p className="font-bold text-success">{formatCurrency(userInvestments.get(user.id) || 0)}</p>
+            <p className="font-bold text-light">{formatCurrency(userBalances.get(user.id) || 0)}</p>
           </li>
         ))}
       </ul>
